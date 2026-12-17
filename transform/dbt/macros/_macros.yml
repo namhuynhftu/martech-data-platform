@@ -1,0 +1,33 @@
+version: 2
+
+macros:
+  - name: cdc_latest_state
+    description: >
+      Turns a Debezium CDC event model into one row per key holding its latest state,
+      ordered by LSN. Incremental-aware: reads only newly landed events (with a
+      lookback) and emits a key only if its LSN beats the stored one. Deleted rows are
+      kept as tombstones with their last known attributes. Used by `orders` and `payments`.
+    arguments:
+      - name: events
+        type: relation
+        description: Staging model of CDC events (needs key, event_id, lsn, is_delete_event, changed_at, ingested_at).
+      - name: key
+        type: string
+        description: Primary key of the app table.
+      - name: columns
+        type: list
+        description: Business columns to carry into the current state.
+
+  - name: pseudonymise
+    description: >
+      Keyed sha256 of a normalised (trimmed, lowercased) value, with the key from the
+      PII_SALT environment variable. Pseudonymisation, not anonymisation. Do not use it
+      in a view: the key is compiled into the SQL.
+    arguments:
+      - name: column_name
+        type: string
+
+  - name: generate_schema_name
+    description: >
+      Custom schemas verbatim in the `prod` target; prefixed with the target schema in
+      any other target, so personal builds never overwrite prod.

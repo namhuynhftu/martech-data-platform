@@ -1,0 +1,89 @@
+version: 2
+
+sources:
+  - name: jaffle_shop
+    description: >
+      Jaffle Shop app database (PostgreSQL). `orders` and `payments` arrive as Debezium
+      CDC events (append-only); `customers` arrives as a full daily export that replaces
+      the previous one. Landed by ingestion/load_raw.py.
+    schema: raw
+    config:
+      loaded_at_field: _loaded_at
+      # Configured for production. Not run by `make all`: the sample data is from 2018,
+      # so freshness would always error. Run with `dbt source freshness`.
+      freshness:
+        warn_after: {count: 2, period: hour}
+        error_after: {count: 6, period: hour}
+    tables:
+      - name: cdc_orders
+        description: '{{ doc("cdc_event_table") }}'
+        columns:
+          - name: event_id
+            description: ID of the CDC event. Redelivered events repeat it.
+            data_tests:
+              - not_null
+          - name: op
+            description: '{{ doc("cdc_op") }}'
+            data_tests:
+              - not_null
+              - accepted_values:
+                  arguments:
+                    values: ["r", "c", "u", "d"]
+          - name: id
+            description: Order id. The only non-CDC column populated on deletes.
+            data_tests:
+              - not_null
+          - name: lsn
+            description: '{{ doc("cdc_lsn") }}'
+            data_tests:
+              - not_null
+
+      - name: cdc_payments
+        description: '{{ doc("cdc_event_table") }}'
+        columns:
+          - name: event_id
+            data_tests:
+              - not_null
+          - name: op
+            description: '{{ doc("cdc_op") }}'
+            data_tests:
+              - not_null
+              - accepted_values:
+                  arguments:
+                    values: ["r", "c", "u", "d"]
+          - name: id
+            data_tests:
+              - not_null
+          - name: lsn
+            description: '{{ doc("cdc_lsn") }}'
+            data_tests:
+              - not_null
+          - name: amount
+            description: Payment amount in cents.
+          - name: gateway
+            description: Added by the source team on 2018-04-14. Absent from earlier loads.
+
+      - name: customers
+        description: Full daily export of the customer table. Each load replaces the previous one.
+        config:
+          meta:
+            contains_pii: true
+        columns:
+          - name: id
+            data_tests:
+              - not_null
+              - unique
+          - name: first_name
+            config:
+              meta: {contains_pii: true}
+          - name: last_name
+            config:
+              meta: {contains_pii: true}
+          - name: email
+            config:
+              meta: {contains_pii: true}
+          - name: phone
+            config:
+              meta: {contains_pii: true}
+          - name: is_test
+            description: Test accounts. Excluded from revenue.

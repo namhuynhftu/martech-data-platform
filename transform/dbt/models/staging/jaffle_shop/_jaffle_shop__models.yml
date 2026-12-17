@@ -1,0 +1,78 @@
+version: 2
+
+models:
+  - name: stg_jaffle_shop__order_events
+    description: >
+      One row per landed order CDC event, 1:1 with raw (redelivered copies included).
+      Renamed and typed only; collapsing duplicates and picking the latest state is
+      the job of the `orders` model.
+    data_tests:
+      - no_pii_columns
+    columns:
+      - name: event_id
+        data_tests:
+          - not_null
+      - name: order_id
+        data_tests:
+          - not_null
+      - name: order_status
+        description: Null on delete events.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["placed", "shipped", "completed", "return_pending", "returned"]
+      - name: created_at_raw
+        description: created_at exactly as landed, kept to test UTC date handling.
+      - name: lsn
+        description: '{{ doc("cdc_lsn") }}'
+      - name: changed_at
+        description: When the change happened in the database (source_ts).
+      - name: ingested_at
+        description: When the event landed in the warehouse. The incremental watermark.
+
+  - name: stg_jaffle_shop__payment_events
+    description: >
+      One row per landed payment CDC event, 1:1 with raw. `payment_gateway` is null for
+      loads that predate the column (added 2018-04-14).
+    data_tests:
+      - no_pii_columns
+    columns:
+      - name: event_id
+        data_tests:
+          - not_null
+      - name: payment_id
+        data_tests:
+          - not_null
+      - name: payment_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["pending", "success", "failed"]
+      - name: amount_in_cents
+        description: Payment amount as landed, in cents.
+      - name: amount
+        description: Payment amount in dollars.
+
+  - name: stg_jaffle_shop__customers
+    description: >
+      Current customer export, pseudonymised. The PII boundary: name, email and phone
+      never leave this model; email and phone become keyed hashes.
+    data_tests:
+      - no_pii_columns
+    columns:
+      - name: customer_id
+        data_tests:
+          - not_null
+          - unique
+      - name: email_hash
+        description: Keyed sha256 of the normalised email. Pseudonymised, still personal data.
+      - name: phone_hash
+        description: Keyed sha256 of the normalised phone. Pseudonymised, still personal data.
+      - name: email_domain
+      - name: is_test
+        data_tests:
+          - not_null
+      - name: updated_at
+        description: Moves on every real change. The snapshot's change timestamp.
+        data_tests:
+          - not_null

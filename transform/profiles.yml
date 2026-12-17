@@ -1,0 +1,24 @@
+# One DuckDB file is the whole warehouse for this exercise. Commands run from the repo
+# root (see Makefile), so relative paths resolve from there.
+jaffle_shop:
+  target: prod
+  outputs:
+    # The warehouse the Makefile builds and the outputs/ logs come from.
+    prod:
+      type: duckdb
+      path: "{{ env_var('DUCKDB_PATH', 'warehouse/jaffle_shop.duckdb') }}"
+      schema: main
+      threads: 4
+      settings:
+        # Every timestamp is UTC. Without this, DuckDB uses the machine's zone
+        # (Asia/Bangkok here) for any timestamptz arithmetic and date casts.
+        TimeZone: UTC
+
+    # Personal sandbox: same file layout, schemas prefixed with `dev_`.
+    dev:
+      type: duckdb
+      path: "{{ env_var('DUCKDB_PATH', 'warehouse/dev.duckdb') }}"
+      schema: dev
+      threads: 4
+      settings:
+        TimeZone: UTC

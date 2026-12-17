@@ -1,0 +1,12 @@
+version: 2
+
+models:
+  - name: stg_finance__daily_revenue
+    description: Finance's daily revenue extract, typed. Used only to reconcile `daily_revenue`.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ["order_date", "payment_method"]
+    columns:
+      - name: amount
+        description: Revenue in dollars.

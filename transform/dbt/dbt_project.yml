@@ -1,0 +1,57 @@
+name: jaffle_shop
+version: "1.0.0"
+profile: jaffle_shop
+config-version: 2
+
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+clean-targets: ["target", "dbt_packages"]
+
+flags:
+  # Generic test parameters live under `arguments:` (dbt >= 1.10.5).
+  require_generic_test_arguments_property: true
+
+vars:
+  cdc_lookback_hours: 3            # re-scan window for landing-commit races
+  finance_recon_severity: error    # the batch-1 build passes 'warn' (data not settled yet)
+
+# Folder-level configs cascade from here; a model's own config() holds only what is
+# unique to it (dbt "How we structure our dbt projects").
+models:
+  jaffle_shop:
+    +persist_docs:
+      relation: true
+      columns: true
+    staging:
+      +materialized: view
+      +schema: staging
+    intermediate:
+      +materialized: view
+      +schema: intermediate
+      +group: finance            # owner of the revenue logic
+      # protected = referencable inside this project only (not by other projects).
+      # Not `private`: singular tests that check the revenue logic must ref it.
+      +access: protected
+    marts:
+      +materialized: table
+      +schema: marts
+      +access: public
+      +contract:
+        enforced: true
+
+snapshots:
+  jaffle_shop:
+    +schema: snapshots
+
+seeds:
+  jaffle_shop:
+    +schema: seeds
+
+data_tests:
+  jaffle_shop:
+    +store_failures: false

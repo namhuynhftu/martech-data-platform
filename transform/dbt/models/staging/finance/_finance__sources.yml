@@ -1,0 +1,17 @@
+version: 2
+
+sources:
+  - name: finance
+    description: >
+      Finance's own daily revenue, pulled directly from the app database for orders
+      created 2018-04-10 to 2018-04-16. Treated as the truth for reconciliation.
+    schema: raw
+    tables:
+      - name: finance_daily_revenue
+        columns:
+          - name: order_date
+            data_tests:
+              - not_null
+          - name: payment_method
+            data_tests:
+              - not_null
