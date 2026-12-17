@@ -1,0 +1,5 @@
+Loading batch 1 into warehouse\jaffle_shop.duckdb
+  raw.cdc_orders: appended 3861 events
+  raw.cdc_payments: appended 3948 events
+  raw.customers: replaced with 500 rows (full export)
+  raw.finance_daily_revenue: 31 rows
