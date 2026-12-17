@@ -1,0 +1,18 @@
+version: 2
+
+groups:
+  - name: core
+    owner:
+      name: Analytics Engineering
+    description: Current-state entities and customer history built from the app database.
+    config:
+      meta:
+        data_classification: internal
+
+  - name: finance
+    owner:
+      name: Finance
+    description: Revenue reporting that follows Finance's definitions.
+    config:
+      meta:
+        data_classification: confidential

@@ -1,0 +1,14 @@
+version: 2
+
+exposures:
+  - name: finance_daily_revenue_report
+    label: Finance daily revenue report
+    type: dashboard
+    maturity: medium
+    description: >
+      Finance's daily revenue by order date and payment method. Reads `daily_revenue`
+      only; any change to its contract must be agreed with Finance.
+    depends_on:
+      - ref('daily_revenue')
+    owner:
+      name: Finance

@@ -1,0 +1,307 @@
+version: 2
+
+models:
+  # ---------------------------------------------------------------------------------
+  - name: orders
+    description: >
+      Current state of every order in the app database: one row per order, its latest
+      change by LSN. Incremental (merge on order_id). Deleted orders are kept as
+      tombstones (`is_deleted`): their stored LSN is what stops a late, older update
+      from bringing them back. Filter `not is_deleted` for live orders.
+    data_tests:
+      - no_pii_columns
+    columns:
+      - name: order_id
+        data_type: integer
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+          - not_null
+      - name: customer_id
+        data_type: integer
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('customers')
+                field: customer_id
+              config:
+                severity: warn   # ids 900-902 have orders but are in no export
+                where: "not is_deleted"
+      - name: last_event_id
+        data_type: varchar
+        description: CDC event that produced the current state.
+      - name: order_status
+        data_type: varchar
+        description: Last known status. For deleted orders, the status before deletion.
+      - name: lsn
+        data_type: bigint
+        description: >
+          The row's version: LSN of the latest event seen, which may be a delete.
+          Decides is_deleted. Compared on every incremental run.
+      - name: _state_lsn
+        data_type: bigint
+        description: >
+          LSN of the latest NON-delete event, which supplies the business columns.
+          Equal to lsn unless the order is deleted.
+      - name: is_deleted
+        data_type: boolean
+      - name: order_date
+        data_type: date
+        description: UTC date of created_at. Finance's reporting date.
+      - name: created_at
+        data_type: timestamp
+      - name: updated_at
+        data_type: timestamp
+      - name: deleted_at
+        data_type: timestamp
+        description: >
+          Change time of the delete as reported by the source. It can be earlier than
+          the update before it; LSN, not this, decides the order of changes.
+      - name: _ingested_at
+        data_type: timestamp
+        description: Landing time of the winning event. The incremental watermark.
+
+  # ---------------------------------------------------------------------------------
+  - name: payments
+    description: >
+      Current state of every payment: one row per payment, its latest change by LSN.
+      Incremental (merge on payment_id). `payment_gateway` exists from 2018-04-14.
+    data_tests:
+      - no_pii_columns
+    columns:
+      - name: payment_id
+        data_type: integer
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+          - not_null
+      - name: order_id
+        data_type: integer
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('orders')
+                field: order_id
+              config:
+                # Late-arriving parents: the create events of orders 1589 and 1688 land
+                # two days after their payments (batch 2). Resolves once they land.
+                severity: warn
+      - name: last_event_id
+        data_type: varchar
+      - name: payment_method
+        data_type: varchar
+      - name: payment_status
+        data_type: varchar
+      - name: payment_gateway
+        data_type: varchar
+      - name: amount_in_cents
+        data_type: integer
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+              config:
+                severity: warn   # one -3900 apple_pay payment (order 1800); Finance counts it
+      - name: amount
+        data_type: decimal(18,2)
+        description: Payment amount in dollars.
+      - name: lsn
+        data_type: bigint
+        description: The row's version (latest event seen, may be a delete).
+      - name: _state_lsn
+        data_type: bigint
+        description: LSN of the latest non-delete event, which supplies the business columns.
+      - name: is_deleted
+        data_type: boolean
+      - name: created_at
+        data_type: timestamp
+      - name: updated_at
+        data_type: timestamp
+      - name: deleted_at
+        data_type: timestamp
+      - name: _ingested_at
+        data_type: timestamp
+
+  # ---------------------------------------------------------------------------------
+  - name: customer_history
+    description: >
+      SCD2 customer history from `customers_snapshot`: one row per version. Pseudonymised.
+      Versions are dated by the app's `updated_at`; changes between two exports collapse.
+    data_tests:
+      - no_pii_columns
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ["customer_id", "valid_from"]
+    columns:
+      - name: customer_version_id
+        data_type: varchar
+        data_tests:
+          - unique
+          - not_null
+      - name: customer_id
+        data_type: integer
+        data_tests:
+          - not_null
+      - name: email_hash
+        data_type: varchar
+      - name: phone_hash
+        data_type: varchar
+      - name: email_domain
+        data_type: varchar
+      - name: is_test
+        data_type: boolean
+      - name: is_deleted_in_source
+        data_type: boolean
+        description: True on the closing version of a customer missing from a later export.
+      - name: is_current
+        data_type: boolean
+      - name: created_at
+        data_type: timestamp
+      - name: updated_at
+        data_type: timestamp
+      - name: valid_from
+        data_type: timestamp
+      - name: valid_to
+        data_type: timestamp
+        description: 9999-12-31 for the current version.
+
+  # ---------------------------------------------------------------------------------
+  - name: customers
+    description: Current version of each customer, pseudonymised. One row per customer.
+    data_tests:
+      - no_pii_columns
+    columns:
+      - name: customer_id
+        data_type: integer
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+          - not_null
+      - name: email_hash
+        data_type: varchar
+      - name: phone_hash
+        data_type: varchar
+      - name: email_domain
+        data_type: varchar
+      - name: is_test
+        data_type: boolean
+        data_tests:
+          - not_null
+      - name: created_at
+        data_type: timestamp
+      - name: updated_at
+        data_type: timestamp
+      - name: current_version_valid_from
+        data_type: timestamp
+
+  # ---------------------------------------------------------------------------------
+  - name: daily_revenue
+    description: >
+      Daily revenue by UTC order date and payment method, on Finance's rules: payments
+      whose current status is success, excluding returned orders (return_pending stays
+      in), deleted orders and test customers. Amounts in dollars.
+    data_tests:
+      - no_pii_columns
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ["order_date", "payment_method"]
+    columns:
+      - name: payment_method
+        data_type: varchar
+        data_tests:
+          - not_null
+      - name: order_count
+        data_type: bigint
+        description: Distinct orders. An order paid with two methods counts under both.
+      - name: amount
+        data_type: decimal(18,2)
+        description: Sum of eligible payments, in dollars.
+      - name: order_date
+        data_type: date
+        data_tests:
+          - not_null
+
+unit_tests:
+  # ---------------------------------------------------------------------------------
+  - name: orders_full_refresh_picks_latest_by_lsn
+    description: >
+      Out-of-order arrival, a redelivered event, and a delete that keeps the last known
+      attributes. Full-refresh mode.
+    model: orders
+    overrides:
+      macros:
+        is_incremental: false
+    given:
+      - input: ref('stg_jaffle_shop__order_events')
+        rows:
+          # order 1: lsn 30 lands BEFORE lsn 20; lsn decides
+          - {event_id: E1, order_id: 1, customer_id: 7, order_status: placed, lsn: 10, is_delete_event: false, ingested_at: "2018-04-10 10:00:00", changed_at: "2018-04-10 10:00:00", created_at: "2018-04-10 10:00:00"}
+          - {event_id: E2, order_id: 1, customer_id: 7, order_status: completed, lsn: 30, is_delete_event: false, ingested_at: "2018-04-10 11:00:00", changed_at: "2018-04-10 10:30:00", created_at: "2018-04-10 10:00:00"}
+          - {event_id: E3, order_id: 1, customer_id: 7, order_status: shipped, lsn: 20, is_delete_event: false, ingested_at: "2018-04-10 12:00:00", changed_at: "2018-04-10 10:20:00", created_at: "2018-04-10 10:00:00"}
+          # order 2: created then deleted; delete carries only the key
+          - {event_id: E4, order_id: 2, customer_id: 8, order_status: placed, lsn: 11, is_delete_event: false, ingested_at: "2018-04-10 10:00:00", changed_at: "2018-04-10 10:00:00", created_at: "2018-04-10 10:00:00"}
+          - {event_id: E5, order_id: 2, customer_id: null, order_status: null, lsn: 21, is_delete_event: true, ingested_at: "2018-04-10 11:00:00", changed_at: "2018-04-10 09:00:00", created_at: null}
+          # order 3: the same event landed twice
+          - {event_id: E6, order_id: 3, customer_id: 9, order_status: placed, lsn: 12, is_delete_event: false, ingested_at: "2018-04-10 10:00:00", changed_at: "2018-04-10 10:00:00", created_at: "2018-04-10 10:00:00"}
+          - {event_id: E6, order_id: 3, customer_id: 9, order_status: placed, lsn: 12, is_delete_event: false, ingested_at: "2018-04-10 10:05:00", changed_at: "2018-04-10 10:00:00", created_at: "2018-04-10 10:00:00"}
+    expect:
+      rows:
+        # every row lists the same columns (dbt aligns expected rows by the first row's keys)
+        - {order_id: 1, customer_id: 7, order_status: completed, lsn: 30, _state_lsn: 30, is_deleted: false, last_event_id: E2, order_date: "2018-04-10", deleted_at: null, _ingested_at: "2018-04-10 11:00:00"}
+        - {order_id: 2, customer_id: 8, order_status: placed, lsn: 21, _state_lsn: 11, is_deleted: true, last_event_id: E5, order_date: "2018-04-10", deleted_at: "2018-04-10 09:00:00", _ingested_at: "2018-04-10 11:00:00"}
+        # redelivered: the earliest landed copy wins
+        - {order_id: 3, customer_id: 9, order_status: placed, lsn: 12, _state_lsn: 12, is_deleted: false, last_event_id: E6, order_date: "2018-04-10", deleted_at: null, _ingested_at: "2018-04-10 10:00:00"}
+
+  # ---------------------------------------------------------------------------------
+  - name: orders_incremental_late_older_update_cannot_resurrect_deleted_order
+    description: >
+      Real case from the data. Order 1010 was deleted at lsn 50080486 (landed in batch 1,
+      with its last known state 'shipped' from lsn 50080451). Batch 2 then lands the
+      'completed' update with a LOWER lsn (50080476) than the delete. The order must
+      stay deleted (version lsn unchanged), but its last known state becomes
+      'completed', which is what it was just before the delete.
+    model: orders
+    overrides:
+      macros:
+        is_incremental: true
+    given:
+      - input: ref('stg_jaffle_shop__order_events')
+        rows:
+          - {event_id: O0002928, order_id: 1010, customer_id: 366, order_status: completed, lsn: 50080476, is_delete_event: false, ingested_at: "2018-04-14 01:16:45.487", changed_at: "2018-04-14 01:16:42.334", created_at: "2018-04-12 18:28:04"}
+      - input: this
+        rows:
+          - {order_id: 1010, customer_id: 366, order_status: shipped, lsn: 50080486, _state_lsn: 50080451, last_event_id: O0002929, is_deleted: true, deleted_at: "2018-04-12 19:28:04", created_at: "2018-04-12 18:28:04", _ingested_at: "2018-04-12 19:28:05.877"}
+    expect:
+      rows:
+        - {order_id: 1010, order_status: completed, lsn: 50080486, _state_lsn: 50080476, last_event_id: O0002929, is_deleted: true, deleted_at: "2018-04-12 19:28:04"}
+
+  # ---------------------------------------------------------------------------------
+  - name: orders_incremental_merges_only_newer_lsns
+    description: >
+      Incremental mode against existing rows: a later update overwrites, a replay of the
+      stored event does nothing, and a delete whose previous state is only in the table
+      keeps that state.
+    model: orders
+    overrides:
+      macros:
+        is_incremental: true
+    given:
+      - input: ref('stg_jaffle_shop__order_events')
+        rows:
+          - {event_id: E10, order_id: 5, customer_id: null, order_status: null, lsn: 200, is_delete_event: true, ingested_at: "2018-04-14 10:00:00", changed_at: "2018-04-14 09:59:00", created_at: null}
+          - {event_id: E11, order_id: 6, customer_id: 4, order_status: completed, lsn: 150, is_delete_event: false, ingested_at: "2018-04-14 10:00:00", changed_at: "2018-04-14 09:59:00", created_at: "2018-04-13 08:00:00"}
+          - {event_id: E12, order_id: 7, customer_id: 3, order_status: completed, lsn: 300, is_delete_event: false, ingested_at: "2018-04-14 10:00:00", changed_at: "2018-04-13 22:00:00", created_at: "2018-04-13 08:00:00"}
+      - input: this
+        rows:
+          - {order_id: 5, customer_id: 9, order_status: shipped, lsn: 100, _state_lsn: 100, is_deleted: false, created_at: "2018-04-13 08:00:00", _ingested_at: "2018-04-14 09:00:00"}
+          - {order_id: 6, customer_id: 4, order_status: placed, lsn: 100, _state_lsn: 100, is_deleted: false, created_at: "2018-04-13 08:00:00", _ingested_at: "2018-04-14 09:00:00"}
+          - {order_id: 7, customer_id: 3, order_status: completed, lsn: 300, _state_lsn: 300, is_deleted: false, created_at: "2018-04-13 08:00:00", _ingested_at: "2018-04-14 09:00:00"}
+    expect:
+      rows:
+        # delete whose previous state is only in the table: keeps it
+        - {order_id: 5, customer_id: 9, order_status: shipped, lsn: 200, _state_lsn: 100, is_deleted: true}
+        # later update overwrites; order 7's replay (equal lsn) emits nothing
+        - {order_id: 6, customer_id: 4, order_status: completed, lsn: 150, _state_lsn: 150, is_deleted: false}

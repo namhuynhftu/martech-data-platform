@@ -1,0 +1,32 @@
+version: 2
+
+# customers arrives as a full export that overwrites the previous one, so it has no
+# change log: history must be captured. dbt's CDC guide: current row + history from a
+# source small enough to scan each run -> snapshot, taken from the STAGING model (which
+# is already pseudonymised, so the snapshot never holds raw PII).
+snapshots:
+  - name: customers_snapshot
+    relation: ref('stg_jaffle_shop__customers')
+    description: >
+      SCD2 history of customers, one row per version. A version starts at the customer's
+      `updated_at` (when it changed in the app), not when it was loaded. Granularity is
+      the export cadence: two changes between exports collapse into one.
+    config:
+      unique_key: customer_id
+      # updated_at moves on every real change and only moves forward (verified).
+      strategy: timestamp
+      updated_at: updated_at
+      # A customer missing from a later export gets a closing "deleted" version.
+      hard_deletes: new_record
+      dbt_valid_to_current: "cast('9999-12-31' as timestamp)"
+      snapshot_meta_column_names:
+        dbt_valid_from: valid_from
+        dbt_valid_to: valid_to
+        dbt_scd_id: customer_version_id
+        dbt_updated_at: snapshot_updated_at
+        dbt_is_deleted: is_deleted_in_source
+    data_tests:
+      - no_pii_columns
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ["customer_id", "valid_from"]

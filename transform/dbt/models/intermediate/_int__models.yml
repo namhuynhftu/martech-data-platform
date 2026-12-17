@@ -1,0 +1,60 @@
+version: 2
+
+models:
+  - name: int_payments_joined_to_orders
+    description: >
+      One row per payment with its order and customer, and one boolean per Finance
+      revenue rule. `is_revenue_eligible` combines them; `daily_revenue` only aggregates.
+    data_tests:
+      - no_pii_columns
+    columns:
+      - name: payment_id
+        description: Grain. Uniqueness proves the joins do not fan out.
+        data_tests:
+          - unique
+          - not_null
+      - name: is_test_customer
+        description: Customers missing from the export are treated as not test (matches Finance).
+      - name: is_order_returned
+        description: Only `returned`. `return_pending` orders still count as revenue.
+      - name: is_revenue_eligible
+        data_tests:
+          - not_null
+
+unit_tests:
+  - name: int_payments_joined_to_orders_applies_finance_rules
+    description: One case per Finance rule.
+    model: int_payments_joined_to_orders
+    given:
+      - input: ref('payments')
+        rows:
+          - {payment_id: 1, order_id: 1, payment_status: success, is_deleted: false, amount: 10.00}
+          - {payment_id: 2, order_id: 2, payment_status: success, is_deleted: false, amount: 10.00}
+          - {payment_id: 3, order_id: 3, payment_status: success, is_deleted: false, amount: 10.00}
+          - {payment_id: 4, order_id: 1, payment_status: pending, is_deleted: false, amount: 10.00}
+          - {payment_id: 5, order_id: 1, payment_status: failed, is_deleted: false, amount: 10.00}
+          - {payment_id: 6, order_id: 4, payment_status: success, is_deleted: false, amount: 10.00}
+          - {payment_id: 7, order_id: 5, payment_status: success, is_deleted: false, amount: 10.00}
+          - {payment_id: 8, order_id: 6, payment_status: success, is_deleted: false, amount: 10.00}
+      - input: ref('orders')
+        rows:
+          - {order_id: 1, customer_id: 1, order_status: completed, is_deleted: false}
+          - {order_id: 2, customer_id: 1, order_status: returned, is_deleted: false}
+          - {order_id: 3, customer_id: 1, order_status: return_pending, is_deleted: false}
+          - {order_id: 4, customer_id: 2, order_status: completed, is_deleted: false}
+          - {order_id: 5, customer_id: 900, order_status: completed, is_deleted: false}
+          - {order_id: 6, customer_id: 1, order_status: placed, is_deleted: true}
+      - input: ref('customers')
+        rows:
+          - {customer_id: 1, is_test: false}
+          - {customer_id: 2, is_test: true}
+    expect:
+      rows:
+        - {payment_id: 1, is_revenue_eligible: true}    # success, completed, real customer
+        - {payment_id: 2, is_revenue_eligible: false}   # order returned
+        - {payment_id: 3, is_revenue_eligible: true}    # return_pending still counts
+        - {payment_id: 4, is_revenue_eligible: false}   # payment pending
+        - {payment_id: 5, is_revenue_eligible: false}   # payment failed
+        - {payment_id: 6, is_revenue_eligible: false}   # test customer
+        - {payment_id: 7, is_revenue_eligible: true}    # customer not in export: not test
+        - {payment_id: 8, is_revenue_eligible: false}   # order deleted

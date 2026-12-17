@@ -1,0 +1,5 @@
+order_date,payment_method,finance_order_count,model_order_count,finance_amount,model_amount,reason
+2018-04-13,bank_transfer,52,42,1592.00,1461.00,Payments CDC outage 2018-04-13 09:59-14:00 UTC: payment events never produced upstream
+2018-04-13,coupon,57,48,944.00,805.00,Payments CDC outage 2018-04-13 09:59-14:00 UTC: payment events never produced upstream
+2018-04-13,credit_card,279,240,9086.00,7862.00,Payments CDC outage 2018-04-13 09:59-14:00 UTC: payment events never produced upstream
+2018-04-13,gift_card,40,30,1324.00,1059.00,Payments CDC outage 2018-04-13 09:59-14:00 UTC: payment events never produced upstream
