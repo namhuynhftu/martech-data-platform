@@ -46,6 +46,8 @@ prove:  ## Rebuild incremental and full-refresh warehouses side by side and diff
 
 lint:  ## ruff (Python) + sqlfluff (dbt SQL)
 	uv run ruff check ingestion scripts
+	@# The dbt templater opens the DuckDB file; on a fresh clone its folder does not exist yet.
+	mkdir -p $(dir $(DUCKDB_PATH))
 	uv run sqlfluff lint transform/dbt/models transform/dbt/tests transform/dbt/analyses
 
 docs:  ## Generate dbt docs (lineage graph) into transform/dbt/target
