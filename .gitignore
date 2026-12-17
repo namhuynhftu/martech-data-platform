@@ -1,0 +1,31 @@
+# Python / uv
+.venv/
+__pycache__/
+*.pyc
+
+# dbt
+transform/dbt/target/
+transform/dbt/dbt_packages/
+transform/dbt/logs/
+logs/
+
+# Warehouses are build output
+*.duckdb
+*.duckdb.wal
+warehouse/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local secrets
+.env
+
+# Personal notes folder: never committed
+check/
+
+# The take-home brief is not published (summarised in README.md)
+take-home-test/REQUIREMENTS.md
+
+# dbt anonymous usage id
+.user.yml

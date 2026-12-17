@@ -1,0 +1,12 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.6
+    hooks:
+      - id: ruff
+  - repo: local
+    hooks:
+      - id: sqlfluff-lint
+        name: sqlfluff lint (dbt SQL)
+        entry: uv run sqlfluff lint
+        language: system
+        files: ^transform/dbt/(models|tests|analyses)/.*\.sql$

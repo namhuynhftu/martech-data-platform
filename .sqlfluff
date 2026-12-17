@@ -1,0 +1,34 @@
+[sqlfluff]
+dialect = duckdb
+templater = dbt
+max_line_length = 120
+# Style follows dbt Labs' "How we style our SQL": lowercase, trailing commas, explicit aliases.
+exclude_rules = ST06, AM04, RF04
+large_file_skip_byte_limit = 0
+
+[sqlfluff:templater:dbt]
+project_dir = transform/dbt
+profiles_dir = transform
+profile = jaffle_shop
+target = prod
+
+[sqlfluff:indentation]
+tab_space_size = 4
+
+[sqlfluff:rules:capitalisation.keywords]
+capitalisation_policy = lower
+
+[sqlfluff:rules:capitalisation.functions]
+extended_capitalisation_policy = lower
+
+[sqlfluff:rules:capitalisation.literals]
+capitalisation_policy = lower
+
+[sqlfluff:rules:layout.commas]
+line_position = trailing
+
+[sqlfluff:rules:aliasing.table]
+aliasing = explicit
+
+[sqlfluff:rules:aliasing.column]
+aliasing = explicit
