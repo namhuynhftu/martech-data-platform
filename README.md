@@ -93,7 +93,10 @@ has a `_<dir>__models.yml`; staging folders also have `_<dir>__sources.yml`.
 ## 2. Incremental approach
 
 `orders` and `payments` share one macro,
-[`cdc_latest_state`](transform/dbt/macros/cdc_latest_state.sql):
+[`cdc_latest_state`](transform/dbt/macros/cdc_latest_state.sql). For a visual
+walkthrough on four real orders (redelivery, out-of-order, cross-batch replay, and a
+delete followed by late updates), open
+[`docs/cdc_latest_state.html`](docs/cdc_latest_state.html) in a browser.
 
 ```sql
 {{ config(materialized='incremental', incremental_strategy='merge',
@@ -218,13 +221,49 @@ Full tables are in [`outputs/batch_1/summary.md`](outputs/batch_1/summary.md) an
   which still allow joins, deduplication and change detection.
 - This is **pseudonymisation, not anonymisation**: the hashes are still personal data.
   Phone numbers have few possible values, so anyone holding the key could reverse them by
-  brute force. The key is therefore treated as a credential. In a real warehouse, use
-  HMAC or tokenisation with a secrets manager, or column masking policies.
+  brute force. The key is therefore treated as a credential (see *PII in production*).
 - Erasure: delete the person from `raw`. Downstream holds only hashes, and rotating the
   key unlinks old hashes.
 - `no_pii_columns` runs on every staging, snapshot and mart model and fails if a column
   is named `first_name`, `last_name`, `email` or `phone`. It checks names only, so a
   renamed column would get through. Lineage checks driven by `contains_pii` are a next step.
+
+### PII in production
+
+**Why the key matters.** The hash cannot be reversed, but emails can be guessed. Anyone
+who can read `email_hash` and also knows the key can hash a list of known emails and
+join on the result, which re-identifies those customers and their order history. Without
+the key, that list is useless.
+
+**Where the key leaks in this setup.** `PII_SALT` is not in the code. dbt reads it from
+an environment variable, and CI reads it from a GitHub secret that GitHub masks in logs.
+But dbt renders the **value** into the compiled SQL, so the key can appear in:
+
+| Place | Covered here? |
+| --- | --- |
+| A view's stored definition | Yes: the model is a table, which stores only the hashes |
+| `target/compiled`, `target/run`, `--debug` logs | Partly: `target/` is gitignored and CI uploads no artifacts |
+| The warehouse's query history (e.g. Snowflake `QUERY_HISTORY`, BigQuery `JOBS`) | No: a table does not help here |
+
+**Production design, best first:**
+
+1. **Pseudonymise at ingestion.** A Lambda, Glue job or stream processor hashes PII with
+   a key from AWS KMS or Secrets Manager before the data lands. Raw PII never reaches the
+   analytics warehouse, so no SQL, log or grant can leak it.
+2. **A key-service-backed UDF in the warehouse.** Models call `pii.hash_email(email)`, and
+   the function fetches the key at run time: a Snowflake secure UDF, BigQuery
+   `DETERMINISTIC_ENCRYPT` with a KMS-wrapped keyset, or a Redshift Lambda UDF. The key is
+   never in SQL text, compiled files or query history. Use this when raw PII must land in a
+   restricted schema anyway.
+3. **Env var plus a table (this project).** Acceptable locally. DuckDB has no secure UDFs
+   or key service: a SQL macro shows its body in `duckdb_functions()`, and a Python UDF
+   would exist only on dbt's own connection.
+
+**Rotation is not free.** Rotating a hashing key changes every hash. Old and new hashes no
+longer join, and the `customer_history` snapshot cannot be rebuilt, so old versions would
+keep old hashes. Rotate on a suspected leak or a slow schedule, re-hash everything in one
+controlled run, and store a `key_version` next to each hash. Use HMAC-SHA256 instead of
+`sha256(key || value)`.
 
 ## 6. Tests
 
