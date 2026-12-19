@@ -1,10 +1,13 @@
 name: ci
 
 # lint -> full run: build on batch 1, then batch 2, then prove incremental == full refresh
+# Runs only when the dbt project changes; workflow_dispatch runs it by hand.
 on:
   push:
     branches: [main]
+    paths: ["transform/**"]
   pull_request:
+    paths: ["transform/**"]
   workflow_dispatch:
 
 jobs:
